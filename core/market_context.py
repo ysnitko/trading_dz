@@ -19,38 +19,29 @@ async def get_market_context_async(symbol: str, use_cache: bool = True, bypass_f
             return cached_data
 
     try:
-        # === ОПТИМИЗАЦИЯ: ШАГ 1 (БЫСТРЫЙ ПРОВЕРКА) ===
-        # 🔥 AWAIT: Ждем данные от биржи асинхронно
-        candles_5m = await fetch_candles_async(symbol, "5m", 150)
-       # print(f"Свечи 5m для {symbol}: Найдено {len(candles_5m)} шт.")
-        if not candles_5m or len(candles_5m) < 55:
+        # 🔥 ИСПРАВЛЕНИЕ: Скачиваем 15-минутные свечи НАПРЯМУЮ с биржи
+        candles_15m = await fetch_candles_async(symbol, "15m", 150)
+
+        # Жесткая защита: нам нужно минимум 55 свечей
+        if not candles_15m or len(candles_15m) < 55:
             return None
 
-        # Считаем ATR немедленно (математика, не блокирует)
-        atr = calculate_atr(candles_5m)
-        last_price = candles_5m[-1]["close"]
+        # Считаем ATR по 15-минуткам (это правильно для трендовой стратегии)
+        atr = calculate_atr(candles_15m)
+        last_price = candles_15m[-1]["close"]
 
         atr_ratio_pct = (atr / last_price) * 100 if last_price > 0 else 0
 
-        # Если волатильность ниже порога — СБРАСЫВАЕМ сразу
+        # Фильтр волатильности
         if not bypass_filter and symbol != "BTC/USDT" and atr_ratio_pct < MIN_ATR_RATIO and symbol not in state.positions:
             return None
 
-        # === ОПТИМИЗАЦИЯ: ШАГ 2 (ПОЛНАЯ ЗАГРУЗКА И СКЛЕЙКА) ===
-        # 🔥 Склеиваем локально за микросекунды!
-        candles_15m = resample_candles(candles_5m, '15min')
-        candles_1h = resample_candles(candles_5m, '1h')
+        # 🔥 ИСПРАВЛЕНИЕ: 1h свечи склеиваем из 15m (5-минутки больше не нужны)
+        candles_1h = resample_candles(candles_15m, '1h')
+        candles_4h = await fetch_candles_async(symbol, "4h", 150)
 
-        # 4h запрашиваем отдельно (🔥 AWAIT)
-        candles_4h = await fetch_candles_async(symbol, "4h", 250)
-
-        # Проверки на наличие свечей
-        if not candles_15m or len(candles_15m) < 50:
-            return None
-
-        # --- Расчет индикаторов ---
+        # Расчет индикаторов
         try:
-            ind_5m = apply_indicators(candles_5m)
             ind_15m = apply_indicators(candles_15m)
             ind_1h = apply_indicators(candles_1h) if candles_1h else {}
             ind_4h = apply_indicators(candles_4h) if candles_4h else {}
@@ -58,16 +49,14 @@ async def get_market_context_async(symbol: str, use_cache: bool = True, bypass_f
             print(f"❌ Error applying indicators for {symbol}: {e}")
             return None
 
-        # Расчет изменений цены
-        change_5m = 0
-        if len(candles_5m) > 1:
-            close_prev = candles_5m[-2]["close"]
+        change_15m = 0
+        if len(candles_15m) > 1:
+            close_prev = candles_15m[-2]["close"]
             if close_prev > 0:
-                change_5m = (last_price - close_prev) / close_prev * 100
+                change_15m = (last_price - close_prev) / close_prev * 100
 
-        # Собираем контекст
         adx = ind_15m.get("adx", 25)
-        ind_5m["change"] = change_5m
+        ind_15m["change"] = change_15m
 
         # =========================================================
         # 🔥 СЧИТАЕМ EMA 50 И 200 ДЛЯ 4H ТРЕНДА
@@ -80,11 +69,9 @@ async def get_market_context_async(symbol: str, use_cache: bool = True, bypass_f
             ind_4h["ema200"] = 0
 
         context = {
-            "5m": ind_5m,
             "15m": ind_15m,
             "1h": ind_1h,
             "4h": ind_4h,
-            "candles_5m": candles_5m,
             "candles_15m": candles_15m,
             "candles_1h": candles_1h,
             "candles_4h": candles_4h,
@@ -93,18 +80,18 @@ async def get_market_context_async(symbol: str, use_cache: bool = True, bypass_f
         }
 
         # VWAP и Уровни
-        vwap = calculate_vwap(candles_5m)
+        vwap = calculate_vwap(candles_15m)
         context["vwap"] = vwap
         context["vwap_signal"] = get_vwap_signal(last_price, vwap)
 
         try:
             nearest_levels = get_nearest_support_resistance(
-                last_price, candles_5m, lookback=50)
+                last_price, candles_15m, lookback=50)
             context["support"] = nearest_levels["support"]
             context["resistance"] = nearest_levels["resistance"]
-            context["market_structure"] = get_market_structure(candles_5m)
+            context["market_structure"] = get_market_structure(candles_15m)
             context["volume_profile"] = get_volume_profile(
-                candles_5m, lookback=50)
+                candles_15m, lookback=50)
         except Exception as e:
             pass  # Игнорируем ошибки расчета уровней для скорости
 
@@ -156,12 +143,12 @@ async def get_market_context_batch_async(symbols, use_cache=True):
 
 
 def get_current_price(context):
-    if context and "5m" in context:
-        return context["5m"].get("close", 0)
+    if context and "15m" in context:
+        return context["15m"].get("close", 0)
     return 0
 
 
-def get_rsi(context, timeframe="5m"):
+def get_rsi(context, timeframe="15m"):
     if context and timeframe in context:
         return context[timeframe].get("rsi", 50)
     return 50
@@ -340,9 +327,9 @@ def get_volume_profile(candles, lookback=50):
 
 
 def check_btc_drop(btc_context, lookback_minutes=15, drop_threshold=-0.5):
-    if not btc_context or "candles_5m" not in btc_context:
+    if not btc_context or "candles_15m" not in btc_context:
         return False
-    candles = btc_context["candles_5m"]
+    candles = btc_context["candles_15m"]
     lookback_candles = max(1, lookback_minutes // 5)
     if len(candles) < lookback_candles + 1:
         return False
@@ -359,9 +346,9 @@ def check_btc_drop(btc_context, lookback_minutes=15, drop_threshold=-0.5):
 
 
 def check_btc_pump(btc_context, lookback_minutes=15, pump_threshold=0.5):
-    if not btc_context or "candles_5m" not in btc_context:
+    if not btc_context or "candles_15m" not in btc_context:
         return False
-    candles = btc_context["candles_5m"]
+    candles = btc_context["candles_15m"]
     lookback_candles = max(1, lookback_minutes // 5)
     if len(candles) < lookback_candles + 1:
         return False

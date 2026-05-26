@@ -75,7 +75,7 @@ def get_pair_status(symbol):
         atr = get_atr(context)
         atr_ratio = (atr / last_price * 100) if last_price > 0 else 0
         adx = get_adx(context)
-        rsi = get_rsi(context, "5m")
+        rsi = get_rsi(context, "15m")
         momentum = context.get("momentum", "NEUTRAL")
         volatility = get_volatility_level(context)
         vwap = context.get("vwap", 0)

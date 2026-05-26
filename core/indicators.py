@@ -146,15 +146,15 @@ def get_vwap_signal(current_price, vwap):
     return "NEUTRAL"
 
 
-def resample_candles(candles_5m, target_timeframe):
+def resample_candles(candles_15m, target_timeframe):
     """
     Склеивает 5-минутные свечи в старшие таймфреймы.
     """
-    if not candles_5m or len(candles_5m) == 0:
+    if not candles_15m or len(candles_15m) == 0:
         return []
 
     try:
-        df = pd.DataFrame(candles_5m)
+        df = pd.DataFrame(candles_15m)
         if df.empty:
             return []
 

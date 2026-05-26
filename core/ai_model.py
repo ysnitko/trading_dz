@@ -56,10 +56,10 @@ def build_pairs_prompt(market_data):
 
         if adx < ADX_WEAK_TREND:
             continue
-        rsi = float(data['5m'].get('rsi') or 50)
+        rsi = float(data['15m'].get('rsi') or 50)
 
         atr = float(data.get('atr') or 0)
-        close_price = float(data['5m'].get('close') or 1)
+        close_price = float(data['15m'].get('close') or 1)
         atr_ratio = (atr / close_price) * 100
         if atr_ratio < MIN_ATR_RATIO:
             continue
@@ -67,9 +67,9 @@ def build_pairs_prompt(market_data):
         base = symbol.split("/")[0]
 
         # Извлекаем только то, что реально нужно нейросети для принятия решения
-        change = float(data['5m'].get('change') or 0)
-        ema20 = float(data['5m'].get('ema20') or close_price)
-        ema50 = float(data['5m'].get('ema50') or close_price)
+        change = float(data['15m'].get('change') or 0)
+        ema20 = float(data['15m'].get('ema20') or close_price)
+        ema50 = float(data['15m'].get('ema50') or close_price)
         vwap = float(data.get('vwap') or close_price)
 
         # 🔥 ЭКОНОМИЯ ТОКЕНОВ: Убрали S, R, HVN и 1hR (минус ~30 символов на каждую пару!)

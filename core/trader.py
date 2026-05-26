@@ -570,7 +570,7 @@ async def analysis_loop():
             if not btc_context:
                 await asyncio.sleep(5)
                 continue
-            btc_ok = bitcoin_filter(btc_context.get("candles_5m", []))
+            btc_ok = bitcoin_filter(btc_context.get("candles_15m", []))
             btc_trend = "UP" if btc_ok else "DOWN"
 
             # 3. Пакетная загрузка контекста
@@ -589,8 +589,8 @@ async def analysis_loop():
                 ) if not k.startswith("candles_")}
 
                 # 🔥 НОВОЕ: Считаем импульс прямо здесь и кладем как текст в кэш!
-                if ctx.get("candles_5m"):
-                    safe_ctx["momentum"] = momentum_signal(ctx["candles_5m"])
+                if ctx.get("candles_15m"):
+                    safe_ctx["momentum"] = momentum_signal(ctx["candles_15m"])
                 else:
                     safe_ctx["momentum"] = "NEUTRAL"
 
@@ -598,23 +598,24 @@ async def analysis_loop():
 
             state.context_cache = light_cache
 
-            # 🔥 ИСПРАВЛЕНО: ТОЧНАЯ ПРОВЕРКА ЗАКРЫТИЯ СВЕЧИ (Единое время для всех)
+            # 🔥 ИСПРАВЛЕНО: ПРОВЕРКА ЗАКРЫТИЯ 15-МИНУТНОЙ СВЕЧИ (ДЛЯ ТРЕНДА)
             new_candle = False
             first_pair = list(contexts.keys())[0]  # Берем любую монету
 
-            if contexts[first_pair].get("candles_5m"):
-                candle_time = contexts[first_pair]["candles_5m"][-1]["timestamp"]
+            # Проверяем массив 15-минутных свечей (склеенных в market_context.py)
+            if contexts[first_pair].get("candles_15m"):
+                candle_time = contexts[first_pair]["candles_15m"][-1]["timestamp"]
 
                 # Создаем глобальную память для времени, если ее еще нет
                 if not hasattr(state, 'global_candle_time'):
                     state.global_candle_time = 0
 
-                # Сравниваем саму цифру времени, независимо от того, какая это монета!
+                # Сравниваем время последней 15-минутной свечи
                 if state.global_candle_time != candle_time:
                     state.global_candle_time = candle_time
                     new_candle = True
                     print(
-                        f"\n🕐 NEW CANDLE: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(candle_time/1000))}")
+                        f"\n🕐 NEW 15M CANDLE: {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(candle_time/1000))}")
 
             # 4. Вызов ИИ
             current_time = time.time()
@@ -627,7 +628,7 @@ async def analysis_loop():
                     # Экономим токены: отправляем ИИ только трендовые монеты
                     if ctx.get("adx", 25) >= ADX_WEAK_TREND or pair == "BTC/USDT":
                         ai_context_request[pair] = {
-                            "5m": ctx["5m"], "1h": ctx.get("1h", {}), "adx": ctx.get("adx", 25),
+                            "15m": ctx["15m"], "1h": ctx.get("1h", {}), "adx": ctx.get("adx", 25),
                             "atr": ctx.get("atr", 0), "vwap": ctx.get("vwap", 0)
                         }
 
@@ -651,18 +652,18 @@ async def analysis_loop():
 
                 base = symbol.split("/")[0]
                 last_price = get_current_price(context)
-                rsi = get_rsi(context, "5m")
+                rsi = get_rsi(context, "15m")
                 adx = get_adx(context)
                 atr = get_atr(context)
-                ema20 = context["5m"].get("ema20", last_price)
-                ema50 = context["5m"].get("ema50", last_price)
-                candles = context["candles_5m"]
+                ema20 = context["15m"].get("ema20", last_price)
+                ema50 = context["15m"].get("ema50", last_price)
+                candles = context["candles_15m"]
 
                 # 🔥 СУПЕР-ФИЛЬТР: Глобальный тренд Биткоина (Поводырь)
                 btc_ctx = contexts.get("BTC/USDT", {})
-                if btc_ctx and btc_ctx.get("candles_5m"):
+                if btc_ctx and btc_ctx.get("candles_15m"):
                     btc_last_price = get_current_price(btc_ctx)
-                    btc_ema50 = btc_ctx["5m"].get("ema50", btc_last_price)
+                    btc_ema50 = btc_ctx["15m"].get("ema50", btc_last_price)
 
                     if is_long and btc_last_price < btc_ema50:
                         print(

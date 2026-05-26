@@ -42,7 +42,7 @@ async def restore_positions_async():
 
         # 🔥 ВЫЗЫВАЕМ АСИНХРОННО
         context = await get_market_context_async(symbol, use_cache=True)
-        last_price = context["5m"]["close"] if context else entry_price
+        last_price = context["15m"]["close"] if context else entry_price
         atr = context["atr"] if context else entry_price * 0.01
 
         if atr is None or atr == 0:

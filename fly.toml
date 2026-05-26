@@ -1,4 +1,4 @@
-app = 'trading-bot-tg'
+app = 'trading-dz'
 primary_region = 'ams'
 
 [build]
