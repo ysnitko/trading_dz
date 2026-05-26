@@ -1,0 +1,9 @@
+python-telegram-bot==13.15
+requests
+pandas
+ta
+python-dotenv
+numpy
+openai>=1.0.0
+websockets
+aiohttp

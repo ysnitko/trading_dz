@@ -1,0 +1,314 @@
+<!doctype html>
+<html>
+  <head>
+    <title>Trading Bot Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      body {
+        font-family: Arial, sans-serif;
+        background: #1a1a2e;
+        color: #eee;
+        padding: 20px;
+      }
+      h1,
+      h2 {
+        margin-bottom: 20px;
+      }
+      .grid-container {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+        gap: 20px;
+        margin-bottom: 30px;
+      }
+      .position-card {
+        background: #16213e;
+        border-radius: 10px;
+        padding: 15px;
+        border-left: 4px solid #e94560;
+      }
+      .position-card h3 {
+        color: #e94560;
+        margin-bottom: 10px;
+      }
+      .profit {
+        color: #00ff9d;
+      }
+      .loss {
+        color: #ff4444;
+      }
+      .chart-container {
+        background: #16213e;
+        border-radius: 10px;
+        padding: 15px;
+        margin-bottom: 20px;
+      }
+      .chart-container h3 {
+        margin-bottom: 10px;
+      }
+      .refresh-btn {
+        background: #e94560;
+        color: white;
+        border: none;
+        padding: 10px 20px;
+        border-radius: 5px;
+        cursor: pointer;
+        margin-bottom: 20px;
+      }
+      .refresh-btn:hover {
+        background: #ff6b8a;
+      }
+      .balance-card {
+        background: #0f3460;
+        padding: 15px;
+        border-radius: 10px;
+        margin-bottom: 20px;
+        text-align: center;
+        font-size: 18px;
+      }
+      .status {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        margin-right: 8px;
+        background: #00ff9d;
+        box-shadow: 0 0 5px #00ff9d;
+      }
+      .pair-selector {
+        background: #0f3460;
+        padding: 15px;
+        border-radius: 10px;
+        margin-bottom: 20px;
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      .pair-btn {
+        background: #16213e;
+        border: none;
+        color: #eee;
+        padding: 8px 16px;
+        border-radius: 20px;
+        cursor: pointer;
+      }
+      .pair-btn.active {
+        background: #e94560;
+      }
+      .pair-btn:hover {
+        background: #e94560;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>🤖 Trading Bot Monitor</h1>
+
+    <div style="text-align: center; margin-bottom: 20px">
+      <button class="refresh-btn" onclick="refreshAll()">
+        🔄 Refresh All Data
+      </button>
+      <span id="last-update" style="margin-left: 15px"></span>
+    </div>
+
+    <div id="balance" class="balance-card">Loading balance...</div>
+
+    <div class="pair-selector">
+      <strong>Select Pair:</strong>
+      <button
+        class="pair-btn active"
+        data-pair="LTC"
+        onclick="selectPair('LTC')"
+      >
+        LTC/USDT
+      </button>
+      <button class="pair-btn" data-pair="XRP" onclick="selectPair('XRP')">
+        XRP/USDT
+      </button>
+      <button class="pair-btn" data-pair="LINK" onclick="selectPair('LINK')">
+        LINK/USDT
+      </button>
+      <button class="pair-btn" data-pair="UNI" onclick="selectPair('UNI')">
+        UNI/USDT
+      </button>
+    </div>
+
+    <h2>📊 Open Positions</h2>
+    <div id="positions-container" class="grid-container">
+      <p>Loading positions...</p>
+    </div>
+
+    <h2>📈 Price Chart</h2>
+    <div id="chart-container" class="chart-container">
+      <h3 id="chart-title">LTC/USDT</h3>
+      <canvas id="priceChart"></canvas>
+    </div>
+
+    <script>
+      let currentChart = null;
+      let currentPair = 'LTC';
+
+      async function refreshAll() {
+        document.getElementById('last-update').innerText =
+          'Last update: ' + new Date().toLocaleTimeString();
+        await updateBalance();
+        await updatePositions();
+        await loadChart(currentPair);
+      }
+
+      function selectPair(pair) {
+        currentPair = pair;
+        // Обновляем активную кнопку
+        document.querySelectorAll('.pair-btn').forEach((btn) => {
+          btn.classList.remove('active');
+          if (btn.dataset.pair === pair) {
+            btn.classList.add('active');
+          }
+        });
+        document.getElementById('chart-title').innerText = pair + '/USDT';
+        loadChart(pair);
+      }
+
+      async function updateBalance() {
+        try {
+          const response = await fetch('/api/balance');
+          const data = await response.json();
+          document.getElementById('balance').innerHTML =
+            '💰 USDT Balance: <strong>$' +
+            data.usdt.toFixed(2) +
+            '</strong> <span style="margin-left: 20px;">🟢 Bot Status: <span class="status"></span>Active</span>';
+        } catch (e) {
+          console.error('Balance error:', e);
+          document.getElementById('balance').innerHTML =
+            '💰 USDT Balance: <strong>Error loading</strong>';
+        }
+      }
+
+      async function updatePositions() {
+        try {
+          const response = await fetch('/api/positions');
+          const positions = await response.json();
+
+          const container = document.getElementById('positions-container');
+          if (positions.length === 0) {
+            container.innerHTML =
+              '<p style="grid-column: 1/-1; text-align: center; color: #888;">No open positions</p>';
+          } else {
+            let html = '';
+            for (let i = 0; i < positions.length; i++) {
+              const pos = positions[i];
+              const pnlClass = pos.pnl >= 0 ? 'profit' : 'loss';
+              const pnlSign = pos.pnl >= 0 ? '+' : '';
+              html += '<div class="position-card">';
+              html += '<h3>' + pos.symbol + '</h3>';
+              html += '<p>Entry: <strong>$' + pos.entry + '</strong></p>';
+              html += '<p>Current: <strong>$' + pos.current + '</strong></p>';
+              html +=
+                '<p class="' +
+                pnlClass +
+                '">PnL: ' +
+                pnlSign +
+                pos.pnl +
+                '%</p>';
+              html += '<p>Stop Loss: <strong>$' + pos.sl + '</strong></p>';
+              html +=
+                '<p>Opened: ' +
+                new Date(pos.opened_at * 1000).toLocaleString() +
+                '</p>';
+              html += '</div>';
+            }
+            container.innerHTML = html;
+          }
+        } catch (e) {
+          console.error('Positions error:', e);
+        }
+      }
+
+      async function loadChart(pair) {
+        try {
+          console.log('Loading chart for:', pair);
+          const response = await fetch('/api/candles/' + pair);
+          const data = await response.json();
+
+          console.log('Received candles:', data.length);
+
+          if (data.length === 0) {
+            console.warn('No candle data for', pair);
+            return;
+          }
+
+          const labels = [];
+          const prices = [];
+
+          for (let i = 0; i < data.length; i++) {
+            labels.push(new Date(data[i].timestamp).toLocaleTimeString());
+            prices.push(data[i].close);
+          }
+
+          const ctx = document.getElementById('priceChart').getContext('2d');
+
+          if (currentChart) {
+            currentChart.destroy();
+          }
+
+          currentChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+              labels: labels,
+              datasets: [
+                {
+                  label: pair + '/USDT Price',
+                  data: prices,
+                  borderColor: '#e94560',
+                  backgroundColor: 'rgba(233, 69, 96, 0.1)',
+                  fill: true,
+                  tension: 0.1,
+                  pointRadius: 0,
+                  borderWidth: 2,
+                },
+              ],
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: true,
+              plugins: {
+                legend: { labels: { color: '#eee' } },
+                tooltip: { mode: 'index', intersect: false },
+              },
+              scales: {
+                y: {
+                  grid: { color: '#2a2a4a' },
+                  ticks: { color: '#eee' },
+                  title: { display: true, text: 'Price (USDT)', color: '#eee' },
+                },
+                x: {
+                  grid: { color: '#2a2a4a' },
+                  ticks: {
+                    color: '#eee',
+                    rotation: 45,
+                    maxRotation: 45,
+                    autoSkip: true,
+                    maxTicksLimit: 20,
+                  },
+                  title: { display: true, text: 'Time', color: '#eee' },
+                },
+              },
+            },
+          });
+
+          console.log('Chart created successfully');
+        } catch (e) {
+          console.error('Chart error:', e);
+        }
+      }
+
+      // Загружаем всё при старте
+      refreshAll();
+      setInterval(refreshAll, 30000);
+    </script>
+  </body>
+</html>

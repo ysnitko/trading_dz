@@ -1,0 +1,13 @@
+app = 'trading-bot-tg'
+primary_region = 'ams'
+
+[build]
+
+[processes]
+app = "python -u main.py"
+
+[env]
+
+[[restart]]
+  policy = "always"
+  retries = 10
